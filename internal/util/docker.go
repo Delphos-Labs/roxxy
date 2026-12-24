@@ -51,11 +51,16 @@ func UnsafeRepoName(safeRepo string) string {
 // good distribution (256 * 256 = 65,536 possible directories).
 // Example: sha256:abc123... -> docker-blobs/sha256/ab/c1/sha256:abc123...
 func DockerBlobPath(cacheDir, digest string) string {
-	blobDir := filepath.Join(cacheDir, "docker-blobs")
+	return DockerBlobPathIn(filepath.Join(cacheDir, "docker-blobs"), digest)
+}
+
+// DockerBlobPathIn is DockerBlobPath for a caller that holds the blob directory.
+// The result is always inside blobDir, whatever digest contains.
+func DockerBlobPathIn(blobDir, digest string) string {
+	digest = PathSegment(digest)
 	// Structure: docker-blobs/sha256/<first 2 chars>/<next 2 chars>/<full digest>
-	if strings.HasPrefix(digest, "sha256:") {
-		hashPart := digest[7:] // Skip "sha256:" prefix
-		if len(hashPart) >= 4 {
+	if hashPart, ok := strings.CutPrefix(digest, "sha256:"); ok {
+		if HashSegment(hashPart) == hashPart {
 			return filepath.Join(blobDir, "sha256", hashPart[0:2], hashPart[2:4], digest)
 		}
 	}
@@ -73,7 +78,7 @@ func DockerBlobPathWithFallback(cacheDir, digest string) string {
 		return newPath
 	}
 	// Check old flat structure
-	oldPath := filepath.Join(cacheDir, "docker-blobs", digest)
+	oldPath := filepath.Join(cacheDir, "docker-blobs", PathSegment(digest))
 	if _, err := os.Stat(oldPath); err == nil {
 		return oldPath
 	}

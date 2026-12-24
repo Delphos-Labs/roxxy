@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Delphos-Labs/roxxy/internal/util"
 )
 
 // seedBlob writes a blob to docker-blobs/sha256/<aa>/<bb>/sha256:<hash> and
@@ -139,11 +141,11 @@ func TestEmitRef_ImageManifest_HardlinksBlobs(t *testing.T) {
 		},
 		{
 			filepath.Join(layoutDir, "blobs", "sha256", configDigest[len("sha256:"):]),
-			dockerBlobPath(cacheDir, configDigest),
+			util.DockerBlobPath(cacheDir, configDigest),
 		},
 		{
 			filepath.Join(layoutDir, "blobs", "sha256", layerDigest[len("sha256:"):]),
-			dockerBlobPath(cacheDir, layerDigest),
+			util.DockerBlobPath(cacheDir, layerDigest),
 		},
 	}
 	for _, c := range cases {

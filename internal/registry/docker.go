@@ -297,6 +297,11 @@ func (d *DockerRegistryProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	if err := validateRegistryPath(path); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	// Handle blob upload flow first (POST/PATCH/PUT to /blobs/uploads/)
 	if strings.Contains(path, "/blobs/uploads/") {
 		// Extract repository name to check if it's a local-only path
@@ -344,6 +349,11 @@ func (d *DockerRegistryProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
 				log.Printf("  [docker] ERROR: Failed to read manifest body for %s: %v", path, err)
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if err := validateManifestDigests(body); err != nil {
+				log.Printf("  [docker] Rejected manifest for %s: %v", path, err)
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
@@ -515,7 +525,7 @@ func (d *DockerRegistryProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 				if isTagRequest {
 					log.Printf("  [docker] Manifest request by tag: %s (Accept: %s)", reference, acceptHeader)
 				} else {
-					log.Printf("  [docker] Manifest request by digest: %s (Accept: %s)", reference[:19], acceptHeader)
+					log.Printf("  [docker] Manifest request by digest: %s (Accept: %s)", truncDigest(reference), acceptHeader)
 				}
 			}
 		}
@@ -801,7 +811,7 @@ func (d *DockerRegistryProxy) fetchAndStore(w http.ResponseWriter, r *http.Reque
 		// This allows us to store manifests by tag even when GET requests use digests
 		if strings.Contains(r.URL.Path, "/manifests/") && resp.StatusCode == http.StatusOK {
 			digest := resp.Header.Get("Docker-Content-Digest")
-			if digest != "" {
+			if util.IsSHA256Digest(digest) {
 				// Parse path to get repo and reference
 				parts := strings.Split(r.URL.Path, "/")
 				if len(parts) >= 5 {
@@ -1249,7 +1259,7 @@ func (d *DockerRegistryProxy) getManifestPath(repoName, reference string, upstre
 	safeRepo := util.SafeRepoName(repoName)
 	// For digests, use the full digest; for tags, use the tag name
 	// Structure: docker-manifests/<registry>/<repo>/<reference>
-	return fmt.Sprintf("%s/%s/%s/%s", d.manifestDir, registryID, safeRepo, reference)
+	return fmt.Sprintf("%s/%s/%s/%s", d.manifestDir, registryID, util.PathSegment(safeRepo), util.PathSegment(reference))
 }
 
 // getManifestFromStorage retrieves a manifest from our filesystem storage
@@ -1312,7 +1322,7 @@ func (d *DockerRegistryProxy) getManifestFromAnyRegistry(path string) ([]byte, s
 		if !entry.IsDir() {
 			continue
 		}
-		candidatePath := filepath.Join(d.manifestDir, entry.Name(), safeRepo, reference)
+		candidatePath := filepath.Join(d.manifestDir, entry.Name(), util.PathSegment(safeRepo), util.PathSegment(reference))
 		data, readErr := os.ReadFile(candidatePath)
 		if readErr != nil {
 			continue
@@ -1436,19 +1446,7 @@ func (d *DockerRegistryProxy) storeManifestInStorage(repoName, reference string,
 
 // getBlobPath returns the filesystem path for a blob
 func (d *DockerRegistryProxy) getBlobPath(digest string) string {
-	// Use subdirectories: docker-blobs/sha256/<first 2 chars>/<next 2 chars>/<full digest>
-	// This prevents having thousands of files in a single directory, which can cause
-	// performance issues on many filesystems. Using 2-level subdirectories provides
-	// good distribution (256 * 256 = 65,536 possible directories).
-	// d.blobDir is already cacheDir + "/docker-blobs"
-	if strings.HasPrefix(digest, "sha256:") {
-		hashPart := digest[7:] // Skip "sha256:" prefix
-		if len(hashPart) >= 4 {
-			return filepath.Join(d.blobDir, "sha256", hashPart[0:2], hashPart[2:4], digest)
-		}
-	}
-	// Fallback for non-sha256 digests or malformed digests
-	return filepath.Join(d.blobDir, digest)
+	return util.DockerBlobPathIn(d.blobDir, digest)
 }
 
 // truncDigest returns a short, log-safe prefix of a digest. Guards against a
@@ -1634,6 +1632,9 @@ func (d *DockerRegistryProxy) storeBlobInStorage(digest string, body []byte) err
 
 // storeBlobInStorageStreaming streams a blob directly to disk without buffering
 func (d *DockerRegistryProxy) storeBlobInStorageStreaming(digest string, body io.Reader) error {
+	if !util.IsSHA256Digest(digest) {
+		return fmt.Errorf("invalid digest %q", digest)
+	}
 	blobPath := d.getBlobPath(digest)
 
 	// Ensure blob directory and all parent subdirectories exist
@@ -1698,6 +1699,51 @@ func (d *DockerRegistryProxy) extractBlobDigestsFromManifest(manifestBody []byte
 	}
 
 	return manifest.Config.Digest, layerDigests, nil
+}
+
+// validateRegistryPath refuses a /v2/ path that has a "." or ".." segment, or a
+// blob or manifest reference that claims to be a sha256 digest and is not one.
+func validateRegistryPath(path string) error {
+	parts := strings.Split(path, "/")
+	for _, part := range parts {
+		if part == "." || part == ".." {
+			return fmt.Errorf("invalid path: %q", path)
+		}
+	}
+	if len(parts) < 5 || (parts[len(parts)-2] != "manifests" && parts[len(parts)-2] != "blobs") {
+		return nil
+	}
+	reference := parts[len(parts)-1]
+	if strings.HasPrefix(reference, "sha256:") && !util.IsSHA256Digest(reference) {
+		return fmt.Errorf("invalid digest %q", reference)
+	}
+	return nil
+}
+
+// validateManifestDigests refuses a manifest or index unless every digest it
+// lists is a canonical sha256 digest. Digests become file names in the cache.
+func validateManifestDigests(body []byte) error {
+	type descriptor struct {
+		Digest string `json:"digest"`
+	}
+	var m struct {
+		Config    *descriptor  `json:"config"`
+		Layers    []descriptor `json:"layers"`
+		Manifests []descriptor `json:"manifests"`
+	}
+	if err := json.Unmarshal(body, &m); err != nil {
+		return fmt.Errorf("invalid manifest: %w", err)
+	}
+	descriptors := slices.Concat(m.Layers, m.Manifests)
+	if m.Config != nil {
+		descriptors = append(descriptors, *m.Config)
+	}
+	for _, desc := range descriptors {
+		if !util.IsSHA256Digest(desc.Digest) {
+			return fmt.Errorf("invalid manifest: invalid digest %q", desc.Digest)
+		}
+	}
+	return nil
 }
 
 // extractSubManifestDigests returns the digests referenced from an index
@@ -1794,6 +1840,12 @@ func (d *DockerRegistryProxy) storeManifest(r *http.Request, body []byte, header
 
 	repoName := strings.Join(parts[2:len(parts)-2], "/")
 	reference := parts[len(parts)-1]
+
+	// Pulls reach this function too, so an upstream registry is held to the
+	// same check as a pushing client.
+	if err := validateManifestDigests(body); err != nil {
+		return err
+	}
 
 	// Get content type from headers
 	contentType := headers.Get("Content-Type")
@@ -2053,6 +2105,12 @@ func (d *DockerRegistryProxy) verifyPlatformManifestDigest(repoName string, m st
 // This is called when we see a HEAD request that returns a digest, ensuring we cache
 // manifests even when Docker only does HEAD requests (e.g., when image is already up to date)
 func (d *DockerRegistryProxy) fetchAndStoreManifestByDigest(repoName, digest, tag string) {
+	// digest comes from an upstream header or index body.
+	if !util.IsSHA256Digest(digest) {
+		log.Printf("  [docker] Ignoring malformed manifest digest %q for %s", digest, repoName)
+		return
+	}
+
 	// Check if we already have this manifest
 	manifestPath := d.getManifestPath(repoName, digest, d.upstreamURL)
 	if _, err := os.Stat(manifestPath); err == nil {
@@ -2116,6 +2174,11 @@ func (d *DockerRegistryProxy) fetchAndStoreManifestByDigest(repoName, digest, ta
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
 		contentType = "application/vnd.docker.distribution.manifest.v2+json"
+	}
+
+	if err := validateManifestDigests(body); err != nil {
+		log.Printf("  [docker] Not caching manifest %s/%s: %v", repoName, digest[:12], err)
+		return
 	}
 
 	// Store manifest by digest
@@ -2645,7 +2708,7 @@ func (d *DockerRegistryProxy) handleBlobUpload(w http.ResponseWriter, r *http.Re
 
 		// Handle cross-repository blob mount: ?mount=<digest>&from=<repo>
 		// If the blob already exists locally (by digest), return 201 immediately.
-		if mountDigest := r.URL.Query().Get("mount"); mountDigest != "" {
+		if mountDigest := r.URL.Query().Get("mount"); util.IsSHA256Digest(mountDigest) {
 			from := r.URL.Query().Get("from")
 			// Authorize the mount source. Blobs live in a single global
 			// content-addressable store keyed only by digest, so reading
@@ -2785,6 +2848,10 @@ func (d *DockerRegistryProxy) handleBlobUpload(w http.ResponseWriter, r *http.Re
 		if digest == "" {
 			log.Printf("  [docker] ERROR: Missing digest parameter for upload UUID %s (repo: %s)", uploadUUID[:8], repoName)
 			http.Error(w, "Missing digest parameter", http.StatusBadRequest)
+			return
+		}
+		if !util.IsSHA256Digest(digest) {
+			http.Error(w, "Invalid digest parameter", http.StatusBadRequest)
 			return
 		}
 

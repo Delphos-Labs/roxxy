@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Delphos-Labs/roxxy/internal/cache"
@@ -111,6 +112,20 @@ func (a *API) handleURLCacheDelete(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// packageTypes returns the package types a request selects: every type when
+// requested is empty, otherwise the one it names. The type becomes a directory
+// name, so an unknown one is an error.
+func packageTypes(requested string) ([]packages.Type, error) {
+	all := []packages.Type{packages.TypeAPK, packages.TypeAPT, packages.TypeNPM, packages.TypePyPI, packages.TypeGo}
+	if requested == "" {
+		return all, nil
+	}
+	if !slices.Contains(all, packages.Type(requested)) {
+		return nil, fmt.Errorf("unknown package type: %q", requested)
+	}
+	return []packages.Type{packages.Type(requested)}, nil
+}
+
 // handleFlushCache handles the /api/v1/cache/flush endpoint
 func (a *API) handleFlushCache(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -132,9 +147,10 @@ func (a *API) handleFlushCache(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Determine which package types to flush
-	pmTypes := []packages.Type{packages.TypeAPK, packages.TypeAPT, packages.TypeNPM, packages.TypePyPI, packages.TypeGo}
-	if req.Type != "" {
-		pmTypes = []packages.Type{packages.Type(req.Type)}
+	pmTypes, err := packageTypes(req.Type)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
 	// Step 1: Delete cached files for the specified type(s)
@@ -159,7 +175,7 @@ func (a *API) handleFlushCache(w http.ResponseWriter, r *http.Request) {
 			}
 
 			// Delete the file and its metadata
-			if err := deletePackage(path); err != nil {
+			if err := a.deletePackage(path); err != nil {
 				log.Printf("Warning: Failed to delete cached file %s: %v", path, err)
 			} else {
 				typeDeletedFiles++
@@ -228,10 +244,10 @@ func (a *API) handleParseIndexes(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	pmTypes := []packages.Type{packages.TypeAPK, packages.TypeAPT, packages.TypeNPM, packages.TypePyPI, packages.TypeGo}
-	if req.Type != "" {
-		// Parse only the requested type
-		pmTypes = []packages.Type{packages.Type(req.Type)}
+	pmTypes, err := packageTypes(req.Type)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
 	results := make(map[string]interface{})
