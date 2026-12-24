@@ -46,24 +46,24 @@ func (a *API) RegisterRoutesExceptPackages(mux *http.ServeMux) {
 // registerNonPackageRoutes registers all routes except package endpoints
 func (a *API) registerNonPackageRoutes(mux *http.ServeMux) {
 	// Stats endpoints
-	mux.HandleFunc("/api/v1/stats/summary", a.corsMiddleware(a.handleStatsSummary))
-	mux.HandleFunc("/api/v1/stats/access", a.corsMiddleware(a.handleAccessStats))
+	mux.HandleFunc("/api/v1/stats/summary", a.sameOriginOnly(a.handleStatsSummary))
+	mux.HandleFunc("/api/v1/stats/access", a.sameOriginOnly(a.handleAccessStats))
 
 	// Build info endpoint
-	mux.HandleFunc("/api/v1/buildinfo", a.corsMiddleware(a.handleBuildInfo))
+	mux.HandleFunc("/api/v1/buildinfo", a.sameOriginOnly(a.handleBuildInfo))
 
 	// Docker registry endpoints
-	mux.HandleFunc("/api/v1/docker/repositories", a.corsMiddleware(a.handleDockerRepositories))
-	mux.HandleFunc("/api/v1/docker/repositories/", a.corsMiddleware(a.handleDockerRepositoryDetail))
-	mux.HandleFunc("/api/v1/docker/bulk-delete", a.corsMiddleware(a.handleDockerBulkDelete))
+	mux.HandleFunc("/api/v1/docker/repositories", a.sameOriginOnly(a.handleDockerRepositories))
+	mux.HandleFunc("/api/v1/docker/repositories/", a.sameOriginOnly(a.handleDockerRepositoryDetail))
+	mux.HandleFunc("/api/v1/docker/bulk-delete", a.sameOriginOnly(a.handleDockerBulkDelete))
 
 	// URL cache endpoints
-	mux.HandleFunc("/api/v1/cache/url", a.corsMiddleware(a.handleURLCache))
-	mux.HandleFunc("/api/v1/cache/url/delete", a.corsMiddleware(a.handleURLCacheDelete))
+	mux.HandleFunc("/api/v1/cache/url", a.sameOriginOnly(a.handleURLCache))
+	mux.HandleFunc("/api/v1/cache/url/delete", a.sameOriginOnly(a.handleURLCacheDelete))
 
 	// Management endpoints
-	mux.HandleFunc("/api/v1/cache/flush", a.corsMiddleware(a.handleFlushCache))
-	mux.HandleFunc("/api/v1/index/parse", a.corsMiddleware(a.handleParseIndexes))
+	mux.HandleFunc("/api/v1/cache/flush", a.sameOriginOnly(a.handleFlushCache))
+	mux.HandleFunc("/api/v1/index/parse", a.sameOriginOnly(a.handleParseIndexes))
 
 	// Export endpoints (register more specific routes first)
 	// Note: Export endpoints don't use CORS middleware because they stream large files
@@ -75,57 +75,40 @@ func (a *API) registerNonPackageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/export", a.loggingMiddleware(a.handleExportFull))
 
 	// Certificate endpoints
-	mux.HandleFunc("/api/v1/certs/ca", a.corsMiddleware(a.handleCACertificate))
-	mux.HandleFunc("/api/v1/certs/test", a.corsMiddleware(a.handleCertTest))
+	mux.HandleFunc("/api/v1/certs/ca", a.sameOriginOnly(a.handleCACertificate))
+	mux.HandleFunc("/api/v1/certs/test", a.sameOriginOnly(a.handleCertTest))
 
 	// SBOM endpoints
-	mux.HandleFunc("/api/v1/sbom/start", a.corsMiddleware(a.handleSBOMStart))
-	mux.HandleFunc("/api/v1/sbom/stop", a.corsMiddleware(a.handleSBOMStop))
-	mux.HandleFunc("/api/v1/sbom/output", a.corsMiddleware(a.handleSBOMOutput))
-	mux.HandleFunc("/api/v1/sbom/list", a.corsMiddleware(a.handleSBOMList))
-	mux.HandleFunc("/api/v1/sbom/rm", a.corsMiddleware(a.handleSBOMRemove))
+	mux.HandleFunc("/api/v1/sbom/start", a.sameOriginOnly(a.handleSBOMStart))
+	mux.HandleFunc("/api/v1/sbom/stop", a.sameOriginOnly(a.handleSBOMStop))
+	mux.HandleFunc("/api/v1/sbom/output", a.sameOriginOnly(a.handleSBOMOutput))
+	mux.HandleFunc("/api/v1/sbom/list", a.sameOriginOnly(a.handleSBOMList))
+	mux.HandleFunc("/api/v1/sbom/rm", a.sameOriginOnly(a.handleSBOMRemove))
 	log.Printf("API: Registered SBOM endpoints: /api/v1/sbom/start, /api/v1/sbom/stop, /api/v1/sbom/output, /api/v1/sbom/list, /api/v1/sbom/rm")
 
 	// Image override endpoints
-	mux.HandleFunc("/api/v1/overrides", a.corsMiddleware(a.handleOverrides))
-	mux.HandleFunc("/api/v1/overrides/", a.corsMiddleware(a.handleOverrides))
+	mux.HandleFunc("/api/v1/overrides", a.sameOriginOnly(a.handleOverrides))
+	mux.HandleFunc("/api/v1/overrides/", a.sameOriginOnly(a.handleOverrides))
 }
 
 // registerPackageRoutes registers package endpoints
 func (a *API) registerPackageRoutes(mux *http.ServeMux) {
 	// Package endpoints (register more specific routes first)
-	mux.HandleFunc("/api/v1/packages/go/", a.corsMiddleware(a.handleGoMetadata))
-	mux.HandleFunc("/api/v1/packages/apk/", a.corsMiddleware(a.handleAPKMetadata))
-	mux.HandleFunc("/api/v1/packages/pypi/", a.corsMiddleware(a.handlePyPIMetadata))
-	mux.HandleFunc("/api/v1/packages/npm/", a.corsMiddleware(a.handleNPMTarballMetadata))
-	mux.HandleFunc("/api/v1/packages/groups", a.corsMiddleware(a.handlePackageGroups))
-	mux.HandleFunc("/api/v1/packages/bulk-delete", a.corsMiddleware(a.handleBulkDeletePackages))
-	mux.HandleFunc("/api/v1/packages", a.corsMiddleware(a.handlePackages))
-	mux.HandleFunc("/api/v1/packages/", a.corsMiddleware(a.handlePackageDetail))
+	mux.HandleFunc("/api/v1/packages/go/", a.sameOriginOnly(a.handleGoMetadata))
+	mux.HandleFunc("/api/v1/packages/apk/", a.sameOriginOnly(a.handleAPKMetadata))
+	mux.HandleFunc("/api/v1/packages/pypi/", a.sameOriginOnly(a.handlePyPIMetadata))
+	mux.HandleFunc("/api/v1/packages/npm/", a.sameOriginOnly(a.handleNPMTarballMetadata))
+	mux.HandleFunc("/api/v1/packages/groups", a.sameOriginOnly(a.handlePackageGroups))
+	mux.HandleFunc("/api/v1/packages/bulk-delete", a.sameOriginOnly(a.handleBulkDeletePackages))
+	mux.HandleFunc("/api/v1/packages", a.sameOriginOnly(a.handlePackages))
+	mux.HandleFunc("/api/v1/packages/", a.sameOriginOnly(a.handlePackageDetail))
 }
 
-// corsMiddleware adds CORS headers to API responses
-// CORS is set to "*" to allow same-origin requests from the embedded UI
-// The UI is served from the same server, so this is safe
-// In production with separate frontend, restrict to specific origins
-func (a *API) corsMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		// Set CORS headers - allow all origins since UI is served from same server
-		// Frontend and backend agree on using "*" for same-origin requests
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		w.Header().Set("Access-Control-Max-Age", "3600")
-
-		// Handle preflight requests
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-
-		// Call the next handler
-		next(w, r)
-	}
+// sameOriginOnly rejects state-changing requests that a browser sends from
+// another origin. The UI is served from this server, so it needs no CORS
+// headers. Clients that are not browsers send no Origin header and are allowed.
+func (a *API) sameOriginOnly(next http.HandlerFunc) http.HandlerFunc {
+	return http.NewCrossOriginProtection().Handler(next).ServeHTTP
 }
 
 // loggingMiddleware logs API requests

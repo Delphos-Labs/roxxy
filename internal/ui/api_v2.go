@@ -37,30 +37,9 @@ func NewAPIV2(cacheDir string, statsTracker *cache.StatsTracker, indexDB IndexDB
 // RegisterRoutes registers v2 API routes (replaces existing endpoints)
 func (a *APIV2) RegisterRoutes(mux *http.ServeMux) {
 	// Replace existing package endpoints with v2 versions
-	mux.HandleFunc("/api/v1/packages/groups", a.corsMiddleware(a.handlePackageTreeV2))
-	mux.HandleFunc("/api/v1/packages/for-group", a.corsMiddleware(a.handlePackagesForPathV2))
-	mux.HandleFunc("/api/v1/packages/groups/list", a.corsMiddleware(a.handleListGroupsV2))
-}
-
-// corsMiddleware adds CORS headers
-// CORS is set to "*" to allow same-origin requests from the embedded UI
-// The UI is served from the same server, so this is safe
-func (a *APIV2) corsMiddleware(handler http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		// Allow all origins since UI is served from same server
-		// In production, you may want to restrict this to specific origins
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		w.Header().Set("Access-Control-Max-Age", "3600")
-
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-
-		handler(w, r)
-	}
+	mux.HandleFunc("/api/v1/packages/groups", a.handlePackageTreeV2)
+	mux.HandleFunc("/api/v1/packages/for-group", a.handlePackagesForPathV2)
+	mux.HandleFunc("/api/v1/packages/groups/list", a.handleListGroupsV2)
 }
 
 // handlePackageTreeV2 returns flat, sorted list of packages
