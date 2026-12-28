@@ -1401,12 +1401,15 @@ func (d *DockerRegistryProxy) storeManifestInStorage(repoName, reference string,
 
 	if !skipDelta {
 		for _, dg := range oldDigests {
+			if dg == "" {
+				continue // an index has no config digest
+			}
 			hash := strings.TrimPrefix(dg, "sha256:")
 			if _, err := cache.DecrementRefcount(d.cacheDir, hash); err != nil {
 				// Partial dec is recoverable by audit; stopping here
 				// would skip the corresponding incs and leave the cache
 				// MORE drifted.
-				log.Printf("  [docker] Warning: dec refcount %s during manifest overwrite: %v", dg[:12], err)
+				log.Printf("  [docker] Warning: dec refcount %s during manifest overwrite: %v", truncDigest(dg), err)
 			}
 		}
 		newConfig, newLayers, perr := d.extractBlobDigestsFromManifest(body)
@@ -1701,12 +1704,13 @@ func (d *DockerRegistryProxy) extractBlobDigestsFromManifest(manifestBody []byte
 	return manifest.Config.Digest, layerDigests, nil
 }
 
-// validateRegistryPath refuses a /v2/ path that has a "." or ".." segment, or a
-// blob or manifest reference that claims to be a sha256 digest and is not one.
+// validateRegistryPath refuses a /v2/ path that has a "." or ".." segment, a
+// backslash (a separator on Windows), or a blob or manifest reference that
+// claims to be a sha256 digest and is not one.
 func validateRegistryPath(path string) error {
 	parts := strings.Split(path, "/")
 	for _, part := range parts {
-		if part == "." || part == ".." {
+		if part == "." || part == ".." || strings.Contains(part, `\`) {
 			return fmt.Errorf("invalid path: %q", path)
 		}
 	}
@@ -1727,7 +1731,7 @@ func validateManifestDigests(body []byte) error {
 		Digest string `json:"digest"`
 	}
 	var m struct {
-		Config    *descriptor  `json:"config"`
+		Config    descriptor   `json:"config"`
 		Layers    []descriptor `json:"layers"`
 		Manifests []descriptor `json:"manifests"`
 	}
@@ -1735,8 +1739,8 @@ func validateManifestDigests(body []byte) error {
 		return fmt.Errorf("invalid manifest: %w", err)
 	}
 	descriptors := slices.Concat(m.Layers, m.Manifests)
-	if m.Config != nil {
-		descriptors = append(descriptors, *m.Config)
+	if m.Config.Digest != "" {
+		descriptors = append(descriptors, m.Config)
 	}
 	for _, desc := range descriptors {
 		if !util.IsSHA256Digest(desc.Digest) {

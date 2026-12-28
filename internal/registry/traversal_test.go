@@ -119,3 +119,28 @@ func TestRegistryRejectsInvalidPath(t *testing.T) {
 		}
 	}
 }
+
+func TestPushRejectsInvalidDigestBeforeRepeatedConfig(t *testing.T) {
+	proxy, _, _ := newVictimProxy(t, "")
+	body := `{"mediaType":"` + imageType + `","config":{"digest":"x"},"config":null,"layers":[]}`
+	if code := serve(proxy, http.MethodPut, "/v2/a/x/manifests/t", imageType, body); code != http.StatusBadRequest {
+		t.Errorf("PUT = %d, want 400", code)
+	}
+}
+
+func TestRegistryRejectsBackslashInPath(t *testing.T) {
+	proxy, _, _ := newVictimProxy(t, "")
+	if code := serve(proxy, http.MethodGet, `/v2/..%5C..%5Cx/tags/list`, "", ""); code != http.StatusBadRequest {
+		t.Errorf("GET = %d, want 400", code)
+	}
+}
+
+func TestPushReplacesIndexTag(t *testing.T) {
+	proxy, _, _ := newVictimProxy(t, "")
+	for _, annotation := range []string{"first", "second"} {
+		body := fmt.Sprintf(`{"mediaType":%q,"manifests":[],"annotations":{"a":%q}}`, indexType, annotation)
+		if code := serve(proxy, http.MethodPut, "/v2/a/x/manifests/t", indexType, body); code != http.StatusCreated {
+			t.Errorf("PUT %s index = %d, want 201", annotation, code)
+		}
+	}
+}
