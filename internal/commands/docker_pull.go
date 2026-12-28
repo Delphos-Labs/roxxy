@@ -311,8 +311,8 @@ func pullDockerImage(cfg Config, imageSpec string, platforms []string, force boo
 		// Fetch and store platform-specific manifests
 		for _, platformManifest := range platformManifests {
 			digest, ok := platformManifest["digest"].(string)
-			if !ok || digest == "" {
-				fmt.Printf("Warning: Skipping manifest entry without digest\n")
+			if !ok || !util.IsSHA256Digest(digest) {
+				fmt.Printf("Warning: Skipping manifest entry with invalid digest %q\n", digest)
 				continue
 			}
 			fmt.Printf("Fetching platform manifest %s...\n", digest[:12])
@@ -560,6 +560,11 @@ func pullBlobs(client *http.Client, cacheDir, baseURL, repoName string, blobDige
 
 // storeManifestInCache stores a manifest in roxxy's cache structure
 func storeManifestInCache(cacheDir, repoName, reference string, manifestData []byte, contentType, upstreamURL string) error {
+	// reference can come from an index the registry sent.
+	if !util.IsPathSegment(reference) {
+		return fmt.Errorf("invalid manifest reference: %q", reference)
+	}
+
 	// Use the same path structure as DockerRegistryProxy
 	registryID := NormalizeRegistryURLForPath(upstreamURL)
 	safeRepo := SafeRepoName(repoName)

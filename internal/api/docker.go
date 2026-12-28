@@ -362,7 +362,7 @@ func (a *API) listDockerRepositories(r *http.Request) ([]map[string]interface{},
 						// Try each platform manifest in the list
 						foundPlatformManifest := false
 						for _, m := range manifestList.Manifests {
-							digestManifestPath := filepath.Join(manifestDir, registryID, safeRepo, m.Digest)
+							digestManifestPath := filepath.Join(manifestDir, registryID, safeRepo, util.PathSegment(m.Digest))
 							if digestData, err := os.ReadFile(digestManifestPath); err == nil {
 								manifestData = digestData
 								foundPlatformManifest = true
@@ -451,6 +451,18 @@ func (a *API) listDockerRepositories(r *http.Request) ([]map[string]interface{},
 	return result, nil
 }
 
+// dockerRepoDir returns the manifest directory for repo, which has the form
+// <registry>/<repo>, for example "docker.io/library/alpine". It refuses a repo
+// that would resolve outside the manifest cache.
+func (a *API) dockerRepoDir(repo string) (string, error) {
+	registryID, repoName, ok := strings.Cut(repo, "/")
+	safeRepo := util.SafeRepoName(repoName)
+	if !ok || !util.IsPathSegment(registryID) || !util.IsPathSegment(safeRepo) {
+		return "", fmt.Errorf("invalid repo format: %s", repo)
+	}
+	return filepath.Join(a.cacheDir, "docker-manifests", registryID, safeRepo), nil
+}
+
 // getDockerRepositoryTags gets the tags for a specific Docker repository
 func (a *API) getDockerRepositoryTags(r *http.Request, repo string) ([]string, error) {
 	// Use the request's hostname and port for registry API calls
@@ -504,19 +516,10 @@ func (a *API) getDockerRepositoryTags(r *http.Request, repo string) ([]string, e
 	}
 
 	// Running on host - read directly from filesystem cache
-	manifestDir := filepath.Join(a.cacheDir, "docker-manifests")
-
-	// Parse repo to get registry and repo name
-	// Repo format: <registry>/<repo> (e.g., "docker.io/library/alpine")
-	parts := strings.SplitN(repo, "/", 2)
-	if len(parts) != 2 {
-		return nil, fmt.Errorf("invalid repo format: %s", repo)
+	repoDir, err := a.dockerRepoDir(repo)
+	if err != nil {
+		return nil, err
 	}
-	registryID := parts[0]
-	repoName := parts[1]
-	safeRepo := util.SafeRepoName(repoName)
-
-	repoDir := filepath.Join(manifestDir, registryID, safeRepo)
 	if _, err := os.Stat(repoDir); os.IsNotExist(err) {
 		return []string{}, nil // No tags found
 	}
@@ -555,18 +558,10 @@ type DockerTagDetail struct {
 
 // getDockerRepositoryTagsWithDetails gets detailed tag information for a repository
 func (a *API) getDockerRepositoryTagsWithDetails(repo string) ([]DockerTagDetail, error) {
-	manifestDir := filepath.Join(a.cacheDir, "docker-manifests")
-
-	// Parse repo to get registry and repo name
-	parts := strings.SplitN(repo, "/", 2)
-	if len(parts) != 2 {
-		return nil, fmt.Errorf("invalid repo format: %s", repo)
+	repoDir, err := a.dockerRepoDir(repo)
+	if err != nil {
+		return nil, err
 	}
-	registryID := parts[0]
-	repoName := parts[1]
-	safeRepo := util.SafeRepoName(repoName)
-
-	repoDir := filepath.Join(manifestDir, registryID, safeRepo)
 	if _, err := os.Stat(repoDir); os.IsNotExist(err) {
 		return []DockerTagDetail{}, nil
 	}
@@ -633,7 +628,7 @@ func (a *API) getDockerRepositoryTagsWithDetails(repo string) ([]DockerTagDetail
 			if isManifestList && len(manifest.Manifests) > 0 {
 				// Try to get details from first platform manifest
 				for _, m := range manifest.Manifests {
-					platformManifestPath := filepath.Join(repoDir, m.Digest)
+					platformManifestPath := filepath.Join(repoDir, util.PathSegment(m.Digest))
 					if platformData, err := os.ReadFile(platformManifestPath); err == nil {
 						var platformManifest struct {
 							Layers []struct {
@@ -702,18 +697,15 @@ func (a *API) handleDockerTagDelete(w http.ResponseWriter, r *http.Request) {
 
 // deleteDockerTag deletes a specific Docker tag and decrements blob refcounts
 func (a *API) deleteDockerTag(repo, tag string) error {
-	manifestDir := filepath.Join(a.cacheDir, "docker-manifests")
-
-	// Parse repo to get registry and repo name
-	parts := strings.SplitN(repo, "/", 2)
-	if len(parts) != 2 {
-		return fmt.Errorf("invalid repo format: %s", repo)
+	repoDir, err := a.dockerRepoDir(repo)
+	if err != nil {
+		return err
 	}
-	registryID := parts[0]
-	repoName := parts[1]
-	safeRepo := util.SafeRepoName(repoName)
+	if !util.IsPathSegment(tag) {
+		return fmt.Errorf("invalid tag: %q", tag)
+	}
 
-	manifestPath := filepath.Join(manifestDir, registryID, safeRepo, tag)
+	manifestPath := filepath.Join(repoDir, tag)
 
 	// Check if manifest exists
 	if _, err := os.Stat(manifestPath); os.IsNotExist(err) {

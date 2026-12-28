@@ -1329,6 +1329,12 @@ func discoverTagsForDigest(cacheDir, upstreamURL, repoName, digest string, manif
 		}
 		checked++
 
+		// The tag becomes a file name in the cache.
+		if !util.IsPathSegment(tag) {
+			fmt.Printf("      ⚠ Ignoring invalid tag %q\n", tag)
+			continue
+		}
+
 		manifestURL := fmt.Sprintf("%s/v2/%s/manifests/%s", upstreamURL, repoName, tag)
 		headReq, err := http.NewRequest("HEAD", manifestURL, nil)
 		if err != nil {
@@ -1458,6 +1464,12 @@ func discoverTagsForDigest(cacheDir, upstreamURL, repoName, digest string, manif
 
 // fetchPlatformManifestForDiscover proactively fetches a platform manifest (but not blobs) during discover
 func fetchPlatformManifestForDiscover(cacheDir, upstreamURL, repoName, digest, authToken string) {
+	// digest comes from an index body and becomes a file name in the cache.
+	if !util.IsSHA256Digest(digest) {
+		fmt.Printf("        ✗ Ignoring invalid platform manifest digest %q\n", digest)
+		return
+	}
+
 	registryID := NormalizeRegistryURLForPath(upstreamURL)
 	manifestPath := DockerManifestPath(cacheDir, registryID, repoName, digest)
 

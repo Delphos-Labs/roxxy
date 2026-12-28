@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"path/filepath"
 	"time"
+
+	"github.com/Delphos-Labs/roxxy/internal/util"
 )
 
 // Metadata stores metadata about cached URLs
@@ -20,14 +22,16 @@ type Metadata struct {
 // GetURLPath returns the URL metadata file path for a path hash
 func GetURLPath(cacheDir, hostname, pathHash string) string {
 	return filepath.Join(cacheDir, "url",
-		hostname,
+		util.PathSegment(hostname),
 		pathHash[0:2],
 		pathHash[2:4],
 		pathHash)
 }
 
-// GetRefcountPath returns the refcount file path for a content hash
+// GetRefcountPath returns the refcount file path for a content hash. The hash
+// can come from a manifest body; a malformed one still yields a path in the cache.
 func GetRefcountPath(cacheDir, contentHash string) string {
+	contentHash = util.HashSegment(contentHash)
 	return filepath.Join(cacheDir, "refcount",
 		contentHash[0:2],
 		contentHash[2:4],
@@ -36,6 +40,7 @@ func GetRefcountPath(cacheDir, contentHash string) string {
 
 // GetContentPath returns the content file path for a content hash
 func GetContentPath(cacheDir, contentHash string) string {
+	contentHash = util.HashSegment(contentHash)
 	return filepath.Join(cacheDir, "content",
 		contentHash[0:2],
 		contentHash[2:4],

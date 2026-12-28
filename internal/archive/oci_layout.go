@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Delphos-Labs/roxxy/internal/util"
 )
 
 // LayoutsRoot is the on-disk root under which per-ref OCI image-layout
@@ -145,7 +147,7 @@ func (e *LayoutEmitter) materialize(registryID, safeRepo, blobsDir string, body 
 	if isManifest {
 		sources = append(sources, filepath.Join(e.cacheDir, "docker-manifests", registryID, safeRepo, digest))
 	}
-	sources = append(sources, dockerBlobPath(e.cacheDir, digest))
+	sources = append(sources, util.DockerBlobPath(e.cacheDir, digest))
 
 	linked := false
 	for _, src := range sources {
@@ -176,7 +178,7 @@ func (e *LayoutEmitter) materialize(registryID, safeRepo, blobsDir string, body 
 		// Index — recurse on each per-platform sub-manifest. Its body lives
 		// at docker-manifests/<reg>/<safeRepo>/<sub-digest>.
 		for _, sub := range subs {
-			subPath := filepath.Join(e.cacheDir, "docker-manifests", registryID, safeRepo, sub)
+			subPath := filepath.Join(e.cacheDir, "docker-manifests", registryID, safeRepo, util.PathSegment(sub))
 			subBody, rerr := os.ReadFile(subPath)
 			if rerr != nil {
 				e.report.BlobsMissed++
@@ -190,7 +192,7 @@ func (e *LayoutEmitter) materialize(registryID, safeRepo, blobsDir string, body 
 	} else {
 		// Image manifest — config + layers are plain blobs in docker-blobs/.
 		for _, dg := range extractConfigAndLayerDigests(body) {
-			blobPath := dockerBlobPath(e.cacheDir, dg)
+			blobPath := util.DockerBlobPath(e.cacheDir, dg)
 			info, serr := os.Stat(blobPath)
 			if serr != nil {
 				e.report.BlobsMissed++
@@ -214,8 +216,8 @@ func (e *LayoutEmitter) materialize(registryID, safeRepo, blobsDir string, body 
 // Used for large layer blobs where reading-then-writing would be wasteful.
 func (e *LayoutEmitter) materializeBlobFromPath(blobsDir, srcPath, digest string, _ int64) error {
 	hash, ok := strings.CutPrefix(digest, "sha256:")
-	if !ok {
-		return fmt.Errorf("blob digest missing sha256: prefix: %s", digest)
+	if !ok || !util.IsPathSegment(hash) {
+		return fmt.Errorf("invalid blob digest: %q", digest)
 	}
 	targetPath := filepath.Join(blobsDir, hash)
 	if _, err := os.Stat(targetPath); err == nil {
@@ -238,13 +240,6 @@ func (e *LayoutEmitter) materializeBlobFromPath(blobsDir, srcPath, digest string
 	}
 	e.report.BlobsCopied++
 	return nil
-}
-
-func dockerBlobPath(cacheDir, digest string) string {
-	if hash, ok := strings.CutPrefix(digest, "sha256:"); ok && len(hash) >= 4 {
-		return filepath.Join(cacheDir, "docker-blobs", "sha256", hash[0:2], hash[2:4], digest)
-	}
-	return filepath.Join(cacheDir, "docker-blobs", digest)
 }
 
 // extractMediaType returns body.mediaType, defaulting to OCI image manifest

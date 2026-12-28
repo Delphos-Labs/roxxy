@@ -69,6 +69,7 @@ func DecrementRefcount(cacheDir, contentHash string) (bool, error) {
 // refcount/<aa>/<bb>/<hash> (hex hash chars are 0-9a-f, so the first dir
 // segment of a blob refcount can never be "manifest").
 func GetManifestRefcountPath(cacheDir, manifestHash string) string {
+	manifestHash = util.HashSegment(manifestHash)
 	return filepath.Join(cacheDir, "refcount", "manifest",
 		manifestHash[0:2],
 		manifestHash[2:4],

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/Delphos-Labs/roxxy/internal/util"
@@ -57,7 +58,7 @@ func (a *API) handleDeletePackage(w http.ResponseWriter, r *http.Request) {
 
 	// Delete the package file and metadata
 	// For now, path is the cache path
-	if err := deletePackage(path); err != nil {
+	if err := a.deletePackage(path); err != nil {
 		http.Error(w, fmt.Sprintf("Error deleting package: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -65,8 +66,14 @@ func (a *API) handleDeletePackage(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// deletePackage deletes a package file and its metadata
-func deletePackage(path string) error {
+// deletePackage deletes a package file and its metadata. The path can come from
+// a request, so it must resolve to a file below the package cache.
+func (a *API) deletePackage(path string) error {
+	rel, err := filepath.Rel(filepath.Join(a.cacheDir, "packages"), path)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return fmt.Errorf("not a cached package: %q", path)
+	}
+
 	// Delete the package file
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
@@ -114,7 +121,7 @@ func (a *API) handleBulkDeletePackages(w http.ResponseWriter, r *http.Request) {
 	var failed []string
 	for _, id := range req.IDs {
 		// ID is the cache path
-		if err := deletePackage(id); err != nil {
+		if err := a.deletePackage(id); err != nil {
 			failed = append(failed, id)
 		} else {
 			deleted = append(deleted, id)
