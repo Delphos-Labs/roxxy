@@ -22,6 +22,15 @@ Include the affected version or commit,
 reproduction steps, impact, and any proposed mitigation.
 Remove unrelated confidential information. Test only systems you are authorized to test.
 
+## Known limit: the roxxy API has no login
+
+The `roxxy` web interface and its `/api/v1` API do not ask for a login.
+By default, `roxxy` listens on port 3128 on all network interfaces.
+Anyone who can reach that port can read, empty, or delete the contents of the cache.
+
+Make the port reachable only from networks you trust.
+If only the local machine needs `roxxy`, start it with `-listen 127.0.0.1:3128`.
+
 ## Security maintenance
 
 No supported-version schedule or response deadline is currently published.
